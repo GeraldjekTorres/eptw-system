@@ -15,12 +15,25 @@ const STATUS = {
   cancelled: { label: 'Cancelled',    color: '#94A3B8' }
 };
 
+/* Each portal has its own secret link: index.html#/<key>/dashboard
+   Only the SHA-256 hash of each key is stored here, so the links cannot be read from the source.
+   This hides the portals; it is not real security. A live system must check access on the server. */
 const PERSONAS = {
-  requester: { userId: 'u1', label: 'Requester', icon: 'user' },
-  approver:  { userId: 'u4', label: 'Approver',  icon: 'shieldCheck' },
-  security:  { userId: 'u7', label: 'Security',  icon: 'scan' },
-  admin:     { userId: 'u8', label: 'Admin',     icon: 'settings' }
+  requester: { userId: 'u1', label: 'Requester', icon: 'user',
+    keyHash: 'a68ce9972d51bf206b99ee9aebd4d47e33254761398b197b7c04ddab59857eb0',
+    pages: ['requests', 'tracking', 'new'] },
+  approver:  { userId: 'u4', label: 'Approver',  icon: 'shieldCheck',
+    keyHash: '9aa5610ead57492b245ec6ea00c8a06a060b8d432c73f24d70b23e49409be658',
+    pages: ['queue', 'history', 'lifecycle'] },
+  security:  { userId: 'u7', label: 'Security',  icon: 'scan',
+    keyHash: '1ba6c023ed4de02442e45d7d5b51b9b17540346c7090f52470a8aeefb6be1844',
+    pages: ['approved', 'verify', 'gatelog'] },
+  admin:     { userId: 'u8', label: 'Admin',     icon: 'settings',
+    keyHash: '4e499bdb77214bffee6c0eaeb6adeb5a00e4f68b7f6b16717c96df7679bd27c9',
+    pages: ['users', 'roles', 'locations', 'activities', 'forms', 'rules', 'workflow', 'documents', 'reports', 'audit', 'settings'] }
 };
+const AUTH_PAGES = ['login', 'register', 'forgot'];
+const SHARED_PAGES = ['dashboard', 'notifications', 'profile', 'permit', 'print'];
 
 const PRECHECKS = [
   'Toolbox meeting conducted with all listed personnel',

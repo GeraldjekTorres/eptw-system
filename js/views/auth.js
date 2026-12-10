@@ -30,13 +30,10 @@ App.route('login', {
     <form data-submit="doLogin">
       ${field('Work email', 'email', 'email', 'mail', 'you@company.com', 'gerald.torres@company.com')}
       ${field('Password', 'password', 'password', 'lock', '••••••••', 'demo1234')}
-      <label class="field"><span>Sign in as (demo)</span>
-        <select name="role">${Object.entries(PERSONAS).map(([k, r]) => `<option value="${k}">${r.label}</option>`).join('')}</select>
-      </label>
-      <div class="between"><label class="check"><input type="checkbox" checked> Keep me signed in</label><a href="#/forgot">Forgot password?</a></div>
+      <div class="between"><label class="check"><input type="checkbox" checked> Keep me signed in</label><a href="${App.url('forgot')}">Forgot password?</a></div>
       <button class="btn primary block lg" type="submit">Sign in ${icon('arrowRight', 16)}</button>
     </form>
-    <p class="center muted">No account yet? <a href="#/register">Register</a></p>`)
+    <p class="center muted">No account yet? <a href="${App.url('register')}">Register</a></p>`)
 });
 
 App.route('register', {
@@ -50,7 +47,7 @@ App.route('register', {
       ${field('Password', 'password', 'password', 'lock', 'At least 8 characters')}
       <button class="btn primary block lg" type="submit">Request account</button>
     </form>
-    <p class="center muted">Already registered? <a href="#/login">Sign in</a></p>`)
+    <p class="center muted">Already registered? <a href="${App.url('login')}">Sign in</a></p>`)
 });
 
 App.route('forgot', {
@@ -61,12 +58,11 @@ App.route('forgot', {
       ${field('Work email', 'email', 'email', 'mail', 'you@company.com')}
       <button class="btn primary block lg" type="submit">Send reset link</button>
     </form>
-    <p class="center muted"><a href="#/login">Back to sign in</a></p>`)
+    <p class="center muted"><a href="${App.url('login')}">Back to sign in</a></p>`)
 });
 
-App.actions.doLogin = (form) => {
-  App.role = form.elements.role.value;
-  App.signedIn = true; App.save(); App.go('dashboard');
+App.actions.doLogin = () => {
+  App.signed[App.role] = true; App.save(); App.go('dashboard');
 };
 App.actions.doRegister = (form) => {
   const f = form.elements;

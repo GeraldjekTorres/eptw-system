@@ -4,7 +4,9 @@ const App = {
   actions: {},
   inputs: {},
   db: null,
-  role: 'requester',
+  role: null,      // decided by the key in the link
+  key: null,
+  signed: {},      // which portals are signed in on this browser
   signedIn: false,
   ui: { collapsed: false },
   KEY: 'eptw.db.v1',
@@ -16,8 +18,7 @@ const App = {
       const raw = localStorage.getItem(this.KEY);
       this.db = raw ? JSON.parse(raw) : seedData();
       const s = JSON.parse(localStorage.getItem('eptw.session') || '{}');
-      this.role = PERSONAS[s.role] ? s.role : 'requester';
-      this.signedIn = !!s.signedIn;
+      this.signed = s.signed || {};
       this.ui.collapsed = !!s.collapsed;
     } catch (e) {
       this.db = seedData();
@@ -26,28 +27,55 @@ const App = {
   save() {
     try {
       localStorage.setItem(this.KEY, JSON.stringify(this.db));
-      localStorage.setItem('eptw.session', JSON.stringify({ role: this.role, signedIn: this.signedIn, collapsed: this.ui.collapsed }));
+      localStorage.setItem('eptw.session', JSON.stringify({ signed: this.signed, collapsed: this.ui.collapsed }));
     } catch (e) { /* storage unavailable: keep in memory */ }
   },
 
   me() { return userById(PERSONAS[this.role].userId); },
 
+  url(path) { return `#/${this.key}/${path}`; },
+
   go(path) {
-    if (location.hash === '#/' + path) this.render();
-    else location.hash = '#/' + path;
+    if (location.hash === this.url(path)) this.render();
+    else location.hash = this.url(path);
   },
 
   current() {
-    const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
-    return { name: parts[0] || 'dashboard', params: parts.slice(1) };
+    const [key = '', name = 'dashboard', ...params] = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+    return { key, name, params };
+  },
+
+  /* Match the key in the address to a portal, then draw the page */
+  async open() {
+    const { key } = this.current();
+    const role = await roleForKey(key);
+    if (this.current().key !== key) return; // address changed while checking
+    this.role = role;
+    this.key = role ? key : null;
+    this.render();
+  },
+
+  /* A page is valid only if this portal owns it and the extra path parts make sense */
+  isValid(name, params) {
+    if (!AUTH_PAGES.includes(name) && !SHARED_PAGES.includes(name) && !PERSONAS[this.role].pages.includes(name)) return false;
+    if (name === 'permit' || name === 'print') return params.length === 1 && !!permitById(params[0]);
+    return params.length === 0;
   },
 
   render() {
     const root = document.getElementById('app');
     let { name, params } = this.current();
-    const authPages = ['login', 'register', 'forgot'];
-    if (!this.signedIn && !authPages.includes(name)) name = 'login';
-    const def = this.routes[name] || this.routes.dashboard;
+    this.signedIn = !!(this.role && this.signed[this.role]);
+    if (!this.role || !this.isValid(name, params)) {
+      this.signedIn = false;
+      this._last = null;
+      closeOverlay();
+      root.innerHTML = brokenPage();
+      document.title = '404 · Page not found';
+      return;
+    }
+    if (!this.signedIn && !AUTH_PAGES.includes(name)) { name = 'login'; params = []; }
+    const def = this.routes[name];
 
     if (def.bare) {
       root.innerHTML = def.render(...params);
@@ -68,7 +96,7 @@ const App = {
 
   start() {
     this.load();
-    window.addEventListener('hashchange', () => { closeOverlay(); this.render(); });
+    window.addEventListener('hashchange', () => { closeOverlay(); this.open(); });
 
     document.addEventListener('click', (e) => {
       const el = e.target.closest('[data-action]');
@@ -102,9 +130,25 @@ const App = {
       else if (e.key === 'Enter' && !typing && e.target.matches('[data-go][tabindex]')) e.target.click();
       else if (e.key.toLowerCase() === 'c' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && this.signedIn && this.role === 'requester' && !document.querySelector('.overlay')) this.actions.newPermit();
     });
-    this.render();
+    this.open();
   }
 };
+
+async function roleForKey(key) {
+  if (!key || !window.crypto?.subtle) return null;
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
+  const hash = [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, '0')).join('');
+  return Object.keys(PERSONAS).find(r => PERSONAS[r].keyHash === hash) || null;
+}
+
+/* Shown for any wrong link. Deliberately gives no hint and no way into a portal. */
+function brokenPage() {
+  return `<div style="min-height:100vh;display:grid;place-content:center;text-align:center;padding:24px">
+    <div style="font-size:72px;font-weight:700;line-height:1;opacity:.25">404</div>
+    <h1>This page is broken</h1>
+    <p class="muted">The link is invalid or the page does not exist.</p>
+  </div>`;
+}
 
 /* On phones tables turn into cards; each cell needs its column name */
 function labelTables() {
@@ -260,9 +304,9 @@ function shell(active, title, content) {
       ${App.role === 'requester' ? `<button class="side-new" data-action="newPermit" title="New permit (C)">${icon('plus', 16)}<span>New permit</span><kbd>C</kbd></button>` : ''}
       <nav>${navFor(App.role).map(sec => `
         ${sec.label ? `<div class="nav-label">${sec.label}</div>` : ''}
-        ${sec.items.map(([path, label, ico, count]) => `<a href="#/${path}" class="nav-item ${active === path ? 'active' : ''}" title="${label}">${icon(ico, 16)}<span>${label}</span>${count ? `<em>${count}</em>` : ''}</a>`).join('')}
+        ${sec.items.map(([path, label, ico, count]) => `<a href="${App.url(path)}" class="nav-item ${active === path ? 'active' : ''}" title="${label}">${icon(ico, 16)}<span>${label}</span>${count ? `<em>${count}</em>` : ''}</a>`).join('')}
       `).join('')}</nav>
-      <button class="side-user" data-action="switchRole" title="Switch portal">
+      <button class="side-user" data-action="account" title="Account">
         ${avatar(me.id, 30)}
         <span class="side-user-text"><strong>${esc(me.name)}</strong><span>${PERSONAS[App.role].label} portal</span></span>
         ${icon('chevronUp', 14)}
@@ -274,7 +318,7 @@ function shell(active, title, content) {
         ${isRoot ? `<span class="only-mobile">${brandMark(34)}</span>` : `<button class="icon-btn only-mobile" data-action="back" aria-label="Back">${icon('chevronLeft', 22)}</button>`}
         <div class="crumbs"><span>${PERSONAS[App.role].label}</span>${icon('chevronRight', 13)}<strong>${esc(title)}</strong></div>
         <div class="top-actions">
-          <button class="role-pill" data-action="switchRole">${icon(PERSONAS[App.role].icon, 14)}<span>${PERSONAS[App.role].label}</span>${icon('chevronDown', 13)}</button>
+          <button class="role-pill" data-action="account" aria-label="Account">${icon(PERSONAS[App.role].icon, 14)}<span>${PERSONAS[App.role].label}</span></button>
           <button class="icon-btn" data-action="theme" aria-label="Toggle theme">${icon(dark ? 'sun' : 'moon')}</button>
           <button class="icon-btn" data-go="notifications" aria-label="Notifications">${icon('bell')}${unread ? '<i class="ping"></i>' : ''}</button>
         </div>
@@ -282,7 +326,7 @@ function shell(active, title, content) {
       <div class="content"><div class="page">${content}</div></div>
       ${focused ? '' : `<nav class="tabbar" aria-label="Main">${tabs.map(([path, label, ico, count, fab]) => path === 'more'
         ? `<button class="tabbar-item ${isRoot ? '' : 'active'}" data-action="more">${icon(ico, 22)}<span>${label}</span></button>`
-        : `<a href="#/${path}" class="tabbar-item ${fab ? 'fab' : ''} ${active === path ? 'active' : ''}" ${path === 'new' ? 'data-action="newPermit"' : ''}><i>${icon(ico, fab ? 24 : 22)}${count ? `<em>${count}</em>` : ''}</i><span>${label}</span></a>`).join('')}</nav>`}
+        : `<a href="${App.url(path)}" class="tabbar-item ${fab ? 'fab' : ''} ${active === path ? 'active' : ''}" ${path === 'new' ? 'data-action="newPermit"' : ''}><i>${icon(ico, fab ? 24 : 22)}${count ? `<em>${count}</em>` : ''}</i><span>${label}</span></a>`).join('')}</nav>`}
     </main>
   </div>`;
 }
@@ -307,7 +351,6 @@ App.actions.more = () => {
     <div class="menu-grid">${navFor(App.role).flatMap(s => s.items).map(([path, label, ico]) => `<button data-go="${path}"><i>${icon(ico, 21)}</i><span>${label}</span></button>`).join('')}</div>
     <div class="menu-list">
       <button data-action="palette">${icon('search', 18)}<span>Search permits</span>${icon('chevronRight', 16)}</button>
-      <button data-action="switchRole">${icon('users', 18)}<span>Switch portal</span>${icon('chevronRight', 16)}</button>
       <button data-action="theme">${icon(dark ? 'sun' : 'moon', 18)}<span>${dark ? 'Light mode' : 'Dark mode'}</span>${icon('chevronRight', 16)}</button>
       <button data-action="signOut">${icon('logout', 18)}<span>Sign out</span>${icon('chevronRight', 16)}</button>
     </div>`);
@@ -339,16 +382,9 @@ App.actions.theme = () => {
   closeOverlay();
   App.render();
 };
-App.actions.switchRole = () => {
-  modal('Switch portal', `<p class="muted">Prototype only: preview the system as a different role.</p>
-    <div class="role-grid">${Object.entries(PERSONAS).map(([key, r]) => `
-      <button class="role-card ${App.role === key ? 'selected' : ''}" data-action="setRole" data-role="${key}">
-        <span class="role-ico">${icon(r.icon, 20)}</span><strong>${r.label}</strong><span>${esc(userById(r.userId).name)}</span>
-      </button>`).join('')}</div>`,
+App.actions.account = () => {
+  const me = App.me();
+  modal('Account', `<div class="sheet-user">${avatar(me.id, 44)}<div><strong>${esc(me.name)}</strong><span>${PERSONAS[App.role].label} portal</span></div></div>`,
     `<button class="btn ghost" data-action="signOut">${icon('logout', 15)}Sign out</button>`);
 };
-App.actions.setRole = (el) => {
-  App.role = el.dataset.role; App.save(); closeOverlay(); App.go('dashboard');
-  toast(`Now viewing the ${PERSONAS[App.role].label} portal`, 'info');
-};
-App.actions.signOut = () => { App.signedIn = false; App.save(); closeOverlay(); App.go('login'); };
+App.actions.signOut = () => { delete App.signed[App.role]; App.save(); closeOverlay(); App.go('login'); };

@@ -217,7 +217,7 @@ App.route('print', {
   title: 'Printable permit', bare: true,
   render: (id) => {
     const p = permitById(id);
-    if (!p) return `<p>Permit not found. <a href="#/dashboard">Back</a></p>`;
+    if (!p) return `<p>Permit not found. <a href="${App.url('dashboard')}">Back</a></p>`;
     const row = (k, v) => `<tr><th>${k}</th><td>${v}</td></tr>`;
     const authorized = p.status === 'active';
     return `<div class="print-page">

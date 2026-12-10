@@ -7,7 +7,7 @@ function gateTable(entries) {
   if (!entries.length) return `<div class="card">${empty('users', 'No records', 'Personnel entries will appear here.')}</div>`;
   return `<div class="table-wrap"><table><thead><tr><th>Person</th><th>Permit</th><th>Time in</th><th>Time out</th><th></th></tr></thead><tbody>
     ${entries.map(e => `<tr><td><span class="person">${avatar(e.userId)}${esc(userById(e.userId).name)}</span></td>
-      <td><a class="mono" href="#/permit/${e.permit}">${e.permit}</a></td><td>${fmtDateTime(e.in)}</td>
+      <td><a class="mono" href="${App.url('permit/' + e.permit)}">${e.permit}</a></td><td>${fmtDateTime(e.in)}</td>
       <td>${e.out ? fmtDateTime(e.out) : '<span class="pill approved">On site</span>'}</td>
       <td class="right">${e.out ? '' : `<button class="btn sm" data-action="checkOut" data-id="${e.id}">${icon('logout', 13)}Check out</button>`}</td></tr>`).join('')}
   </tbody></table></div>`;
