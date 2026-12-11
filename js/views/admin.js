@@ -18,11 +18,19 @@ function adminDash() {
 }
 
 /* ---------- users, roles, locations ---------- */
+let userFilter = 'All';
+const USER_TABS = ['All', 'Pending', 'Active', 'Inactive'];
+const usersShown = () => App.db.users.filter(u => userFilter === 'All' || u.status === userFilter)
+  .sort((a, b) => (b.status === 'Pending') - (a.status === 'Pending'));
+App.actions.userTab = (el) => { userFilter = el.dataset.tab; App.render(); };
+
 App.route('users', {
   title: 'Users',
   render: () => `${pageHead('User Management', 'Create accounts and control who can sign in.', `<button class="btn primary" data-action="addUser">${icon('userPlus', 15)}Add user</button>`)}
-    <div class="table-wrap"><table><thead><tr><th>Name</th><th>Department</th><th>Role</th><th>Status</th><th></th></tr></thead><tbody>
-    ${[...App.db.users].sort((a, b) => (b.status === 'Pending') - (a.status === 'Pending')).map(u => `<tr>
+    <div class="toolbar"><div class="tabs wrap">${USER_TABS.map(t => `<button class="tab ${userFilter === t ? 'active' : ''}" data-action="userTab" data-tab="${t}">${t} (${App.db.users.filter(u => t === 'All' || u.status === t).length})</button>`).join('')}</div></div>
+    ${!usersShown().length ? `<div class="card">${empty('users', `No ${userFilter.toLowerCase()} users`, 'Nothing matches this filter.')}</div>` : ''}
+    <div class="table-wrap" ${usersShown().length ? '' : 'hidden'}><table><thead><tr><th>Name</th><th>Department</th><th>Role</th><th>Status</th><th></th></tr></thead><tbody>
+    ${usersShown().map(u => `<tr>
       <td><span class="person">${avatar(u.id, 30)}<span><strong>${esc(u.name)}</strong><small>${esc(u.email)}</small></span></span></td>
       <td>${esc(u.dept)}</td>
       <td><select class="compact" data-change="userRole" data-id="${u.id}" aria-label="Role" ${u.id === App.me().id ? 'disabled' : ''}>${ROLE_LIST.map(r => `<option ${u.role === r ? 'selected' : ''}>${r}</option>`).join('')}</select></td>
