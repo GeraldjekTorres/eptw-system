@@ -17,10 +17,13 @@ const selectedActs = (d) => d.activities.map(actById).filter(Boolean);
 const requiredDocs = (d) => [...App.db.generalDocs, ...selectedActs(d).flatMap(a => a.docs)];
 const filled = (v) => Array.isArray(v) ? v.length > 0 : String(v ?? '').trim() !== '';
 
+const supervisors = () => App.db.users.filter(u => u.status === 'Active' && u.role === 'Site Supervisor');
+
 function problems(d) {
   const out = [[], [], [], [], []];
   [['title', 'Work title'], ['scope', 'Scope of work'], ['building', 'Building'], ['floor', 'Floor'], ['zone', 'Zone'], ['supervisor', 'Supervisor'], ['start', 'Start date'], ['end', 'End date'], ['from', 'Daily start time'], ['to', 'Daily end time']]
     .forEach(([k, l]) => { if (!filled(d[k])) out[0].push(l); });
+  if (d.supervisor && !supervisors().some(u => u.id === d.supervisor)) out[0].push('Choose a supervisor from the list');
   if (!d.personnel.length) out[0].push('Authorized personnel');
   if (d.start && d.end && d.end < d.start) out[0].push('End date must not be before the start date');
   if (d.from && d.to && d.to <= d.from) out[0].push('Daily end time must be after the start time');
@@ -50,7 +53,8 @@ function stepGeneral(d) {
     <div class="form-section span-2">${icon('users', 15)}People</div>
     <label class="field"><span>Requester</span><input value="${esc(App.me().name)}" disabled></label>
     <label class="field ${showErrors && !d.supervisor ? 'invalid' : ''}"><span>Assigned supervisor <i>*</i></span>
-      <select data-change="wiz" data-key="supervisor"><option value="">Select supervisor</option>${people.map(u => `<option value="${u.id}" ${d.supervisor === u.id ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select></label>
+      <select data-change="wiz" data-key="supervisor"><option value="">Select supervisor</option>${supervisors().map(u => `<option value="${u.id}" ${d.supervisor === u.id ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select>
+      ${supervisors().length ? '' : '<small class="muted">No Site Supervisor yet. Ask your Admin to add one.</small>'}</label>
     <div class="field span-2 ${showErrors && !d.personnel.length ? 'invalid' : ''}"><span>Authorized personnel <i>*</i></span>
       <div class="people">${people.map(u => `<button type="button" class="person-chip ${d.personnel.includes(u.id) ? 'on' : ''}" data-action="togglePerson" data-id="${u.id}">${avatar(u.id, 20)}${esc(u.name)}${d.personnel.includes(u.id) ? icon('check', 13) : icon('plus', 13)}</button>`).join('')}</div></div>
     <div class="form-section span-2">${icon('calendar', 15)}Schedule</div>
@@ -217,7 +221,7 @@ App.actions.autofill = () => {
     title: d.title || 'Pipe support welding at cooling tower',
     scope: d.scope || 'Replace corroded pipe supports at the cooling tower, including cutting, welding and repainting.',
     building: d.building || 'Utility Yard', floor: d.floor || 'Ground', zone: d.zone || 'Zone U-2',
-    supervisor: d.supervisor || App.me().id, personnel: d.personnel.length ? d.personnel : [App.me().id],
+    supervisor: d.supervisor || supervisors()[0]?.id || '', personnel: d.personnel.length ? d.personnel : [App.me().id],
     start: d.start || day(3), end: d.end || day(5)
   });
   selectedActs(d).forEach(a => a.fields.forEach(f => {
