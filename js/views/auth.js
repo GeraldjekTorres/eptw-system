@@ -28,8 +28,9 @@ App.route('login', {
   render: () => authLayout(`
     <h1>Welcome back</h1><p class="muted">Sign in with your company account.</p>
     <form data-submit="doLogin">
-      ${field('Work email', 'email', 'email', 'mail', 'you@company.com', 'gerald.torres@company.com')}
-      ${field('Password', 'password', 'password', 'lock', '••••••••', 'demo1234')}
+      ${App.role === 'admin'
+        ? field('Name or email', 'email', 'text', 'user', 'Juan Dela Cruz') + field('Password', 'password', 'password', 'lock', '••••••••')
+        : field('Work email', 'email', 'email', 'mail', 'you@company.com', 'gerald.torres@company.com') + field('Password', 'password', 'password', 'lock', '••••••••', 'demo1234')}
       <div class="between"><label class="check"><input type="checkbox" checked> Keep me signed in</label><a href="${App.url('forgot')}">Forgot password?</a></div>
       <button class="btn primary block lg" type="submit">Sign in ${icon('arrowRight', 16)}</button>
     </form>
@@ -61,8 +62,19 @@ App.route('forgot', {
     <p class="center muted"><a href="${App.url('login')}">Back to sign in</a></p>`)
 });
 
-App.actions.doLogin = () => {
-  App.signed[App.role] = true; App.save(); App.go('dashboard');
+App.actions.doLogin = async (form) => {
+  if (App.role === 'admin') {
+    const button = form.querySelector('[type="submit"]');
+    button.disabled = true;
+    try {
+      await Backend.signInAdmin(form.elements.email.value, form.elements.password.value);
+    } catch (e) {
+      button.disabled = false;
+      toast(e.message, 'error');
+      return;
+    }
+  } else App.signed[App.role] = true;
+  App.save(); App.go('dashboard');
 };
 App.actions.doRegister = (form) => {
   const f = form.elements;

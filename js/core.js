@@ -94,8 +94,9 @@ const App = {
     document.title = `${title} · e-PTW`;
   },
 
-  start() {
+  async start() {
     this.load();
+    await Backend.restore();
     window.addEventListener('hashchange', () => { closeOverlay(); this.open(); });
 
     document.addEventListener('click', (e) => {
@@ -387,4 +388,7 @@ App.actions.account = () => {
   modal('Account', `<div class="sheet-user">${avatar(me.id, 44)}<div><strong>${esc(me.name)}</strong><span>${PERSONAS[App.role].label} portal</span></div></div>`,
     `<button class="btn ghost" data-action="signOut">${icon('logout', 15)}Sign out</button>`);
 };
-App.actions.signOut = () => { delete App.signed[App.role]; App.save(); closeOverlay(); App.go('login'); };
+App.actions.signOut = async () => {
+  if (App.role === 'admin') await Backend.signOut();
+  delete App.signed[App.role]; App.save(); closeOverlay(); App.go('login');
+};
