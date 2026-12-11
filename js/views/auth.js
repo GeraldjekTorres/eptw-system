@@ -13,7 +13,7 @@ function authLayout(inner) {
           <div class="preview-steps">${['Project', 'Area', 'Engineering', 'OSH', 'Security'].map((n, i) => `<div class="${i < 3 ? 'done' : i === 3 ? 'now' : ''}"><span>${i < 3 ? icon('check', 11) : ''}</span><small>${n}</small></div>`).join('')}</div>
         </div>
       </div>
-      <p class="auth-foot">UI prototype · Mock data only</p>
+      <p class="auth-foot">Electronic Permit to Work</p>
     </section>
     <section class="auth-form"><div class="auth-box"><img class="brand-mark auth-logo" src="assets/logo.png" alt="e-PTW: Electronic Permit to Work">${inner}</div></section>
   </div>`;
@@ -26,60 +26,30 @@ const field = (label, name, type, ico, placeholder, value = '') => `
 App.route('login', {
   title: 'Sign in', bare: true,
   render: () => authLayout(`
-    <h1>Welcome back</h1><p class="muted">Sign in with your company account.</p>
+    <h1>Welcome back</h1><p class="muted">Sign in to the ${PERSONAS[App.role].label} portal.</p>
     <form data-submit="doLogin">
-      ${App.role === 'admin'
-        ? field('Name or email', 'email', 'text', 'user', 'Juan Dela Cruz') + field('Password', 'password', 'password', 'lock', '••••••••')
-        : field('Work email', 'email', 'email', 'mail', 'you@company.com', 'gerald.torres@company.com') + field('Password', 'password', 'password', 'lock', '••••••••', 'demo1234')}
-      <div class="between"><label class="check"><input type="checkbox" checked> Keep me signed in</label><a href="${App.url('forgot')}">Forgot password?</a></div>
+      ${field('Name or email', 'email', 'text', 'user', 'Juan Dela Cruz')}
+      ${field('Password', 'password', 'password', 'lock', '••••••••')}
       <button class="btn primary block lg" type="submit">Sign in ${icon('arrowRight', 16)}</button>
     </form>
-    <p class="center muted">No account yet? <a href="${App.url('register')}">Register</a></p>`)
+    <p class="center muted">No account or forgot your password? Ask your Admin.</p>`)
 });
-
-App.route('register', {
-  title: 'Register', bare: true,
-  render: () => authLayout(`
-    <h1>Create your account</h1><p class="muted">For internal employees. An Admin reviews new registrations.</p>
-    <form data-submit="doRegister">
-      ${field('Full name', 'name', 'text', 'user', 'Juan Dela Cruz')}
-      ${field('Work email', 'email', 'email', 'mail', 'you@company.com')}
-      ${field('Department', 'dept', 'text', 'building', 'Maintenance')}
-      ${field('Password', 'password', 'password', 'lock', 'At least 8 characters')}
-      <button class="btn primary block lg" type="submit">Request account</button>
-    </form>
-    <p class="center muted">Already registered? <a href="${App.url('login')}">Sign in</a></p>`)
-});
-
-App.route('forgot', {
-  title: 'Forgot password', bare: true,
-  render: () => authLayout(`
-    <h1>Reset password</h1><p class="muted">We will send a reset link to your work email.</p>
-    <form data-submit="doForgot">
-      ${field('Work email', 'email', 'email', 'mail', 'you@company.com')}
-      <button class="btn primary block lg" type="submit">Send reset link</button>
-    </form>
+/* Accounts are created by the Admin, so these two pages just point there */
+['register', 'forgot'].forEach(name => App.route(name, {
+  title: 'Account help', bare: true,
+  render: () => authLayout(`<h1>Ask your Admin</h1><p class="muted">The Admin creates accounts and resets passwords.</p>
     <p class="center muted"><a href="${App.url('login')}">Back to sign in</a></p>`)
-});
+}));
 
 App.actions.doLogin = async (form) => {
-  if (App.role === 'admin') {
-    const button = form.querySelector('[type="submit"]');
-    button.disabled = true;
-    try {
-      await Backend.signInAdmin(form.elements.email.value, form.elements.password.value);
-    } catch (e) {
-      button.disabled = false;
-      toast(e.message, 'error');
-      return;
-    }
-  } else App.signed[App.role] = true;
-  App.save(); App.go('dashboard');
+  const button = form.querySelector('[type="submit"]');
+  button.disabled = true;
+  try {
+    await Backend.signIn(form.elements.email.value, form.elements.password.value);
+  } catch (e) {
+    button.disabled = false;
+    toast(e.message, 'error');
+    return;
+  }
+  App.go('dashboard');
 };
-App.actions.doRegister = (form) => {
-  const f = form.elements;
-  App.db.users.push({ id: 'u' + Date.now(), name: f.name.value.trim(), email: f.email.value.trim(), dept: f.dept.value.trim(), role: 'Requester', color: '#2563EB', status: 'Pending' });
-  App.save(); App.go('login');
-  toast('Registration sent. Waiting for Admin approval (simulated).');
-};
-App.actions.doForgot = () => { App.go('login'); toast('Reset link sent (simulated). No email was actually sent.', 'info'); };

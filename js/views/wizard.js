@@ -27,7 +27,7 @@ function problems(d) {
   selectedActs(d).forEach(a => a.fields.forEach(f => {
     if (f.required && !filled(d.forms[a.id]?.[f.id])) out[2].push(`${a.permit}: ${f.label}`);
   }));
-  requiredDocs(d).forEach(n => { if (!d.docs[n]) out[3].push(n); });
+  requiredDocs(d).forEach(n => { if (!d.docs[n]?.path) out[3].push(n); });
   return out;
 }
 
@@ -95,7 +95,7 @@ function stepForms(d) {
 }
 
 function stepDocs(d) {
-  return `<p class="muted">Attach each required file. In this prototype only the file name is kept, nothing is uploaded.</p>
+  return `<p class="muted">Attach each required file, up to 10 MB each.</p>
     <div class="doc-list">${requiredDocs(d).map(name => {
       const f = d.docs[name];
       return `<div class="doc ${f ? 'ok' : showErrors ? 'invalid' : ''}">
@@ -196,10 +196,14 @@ App.inputs.dynCheck = (el) => {
 const toggle = (arr, v) => arr.includes(v) ? arr.filter(x => x !== v) : [...arr, v];
 App.actions.togglePerson = (el) => { const d = draft(); d.personnel = toggle(d.personnel, el.dataset.id); App.save(); App.render(); };
 App.actions.toggleAct = (el) => { const d = draft(); d.activities = toggle(d.activities, el.dataset.id); App.save(); App.render(); };
-App.inputs.upload = (el) => {
+App.inputs.upload = async (el) => {
   const f = el.files[0];
   if (!f) return;
-  draft().docs[el.dataset.name] = { name: f.name, size: `${Math.max(1, Math.round(f.size / 1024))} KB` };
+  const name = el.dataset.name;
+  toast('Uploading…', 'info');
+  try {
+    draft().docs[name] = await Backend.upload(f);
+  } catch (e) { toast(e.message, 'error'); return; }
   App.save(); App.render(); toast('File attached');
 };
 App.actions.removeDoc = (el) => { delete draft().docs[el.dataset.name]; App.save(); App.render(); };
@@ -213,7 +217,7 @@ App.actions.autofill = () => {
     title: d.title || 'Pipe support welding at cooling tower',
     scope: d.scope || 'Replace corroded pipe supports at the cooling tower, including cutting, welding and repainting.',
     building: d.building || 'Utility Yard', floor: d.floor || 'Ground', zone: d.zone || 'Zone U-2',
-    supervisor: d.supervisor || 'u2', personnel: d.personnel.length ? d.personnel : ['u2', 'u9', 'u11'],
+    supervisor: d.supervisor || App.me().id, personnel: d.personnel.length ? d.personnel : [App.me().id],
     start: d.start || day(3), end: d.end || day(5)
   });
   selectedActs(d).forEach(a => a.fields.forEach(f => {
@@ -221,31 +225,24 @@ App.actions.autofill = () => {
     if (filled(form[f.id])) return;
     form[f.id] = f.type === 'checklist' ? (f.options || []).slice(0, 2) : f.type === 'select' ? (f.options || [''])[0] : f.type === 'number' ? '6' : f.type === 'date' ? d.start : `Sample ${f.label.toLowerCase()}`;
   }));
-  requiredDocs(d).forEach(n => d.docs[n] ||= { name: n.replace(/[^a-z0-9]+/gi, '_') + '.pdf', size: '240 KB' });
-  App.save(); App.render(); toast('Sample data filled in');
+  App.save(); App.render(); toast('Sample details filled in. Attach the files yourself.');
 };
 
-App.actions.submitPermit = () => {
+App.actions.submitPermit = async (el) => {
   const d = draft();
   const issues = problems(d);
   if (issues.flat().length) { showErrors = true; App.render(); toast('Complete all required items first', 'error'); return; }
   const { editing, ...data } = d;
-  const forms = Object.fromEntries(d.activities.map(a => [a, d.forms[a] || {}]));
-  const flow = App.db.workflow.map(s => ({ ...s }));
-  let p = editing && permitById(editing);
-  if (p) {
-    if (p.status !== 'draft') p.revision += 1;
-    Object.assign(p, data, { forms, flow, status: 'submitted', stage: 0 });
-  } else {
-    const next = Math.max(0, ...App.db.permits.map(x => +x.id.split('-')[2])) + 1;
-    p = { ...data, forms, flow, id: `PTW-2026-${String(next).padStart(4, '0')}`, requester: App.me().id, status: 'submitted', stage: 0, revision: 1, history: [] };
-    App.db.permits.unshift(p);
-  }
+  data.forms = Object.fromEntries(d.activities.map(a => [a, d.forms[a] || {}]));
+  data.docs = Object.fromEntries(requiredDocs(d).map(n => [n, d.docs[n]]));
   // snapshot of the form definitions used for this submission
-  p.formDefs = selectedActs(d).map(a => JSON.parse(JSON.stringify(a)));
-  p.history.push({ action: 'submitted', by: App.me().id, at: nowISO(), comment: '', rev: p.revision });
-  audit('Submitted application', p.id);
-  notify(`${p.id} submitted`, `Now with ${flow[0].name}.`, p.id, 'checkCircle');
+  data.formDefs = selectedActs(d).map(a => JSON.parse(JSON.stringify(a)));
+  el.disabled = true;
+  let id;
+  try {
+    id = await Backend.submit(data, editing);
+    await Backend.load();
+  } catch (e) { el.disabled = false; toast(e.message, 'error'); return; }
   App.db.draft = null; wizStep = 0; showErrors = false;
-  App.save(); App.go('permit/' + p.id); toast(`${p.id} submitted for approval`);
+  App.save(); App.go('permit/' + id); toast(`${id} submitted for approval`);
 };

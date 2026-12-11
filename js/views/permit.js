@@ -20,13 +20,32 @@ function tabLinked(p) {
   </div>`).join('');
 }
 function tabDocs(p) {
-  return `<div class="doc-list">${docsFor(p).map(n => {
+  // files can be added or replaced only until the first approver acts
+  const canAttach = App.role === 'requester' && p.requester === App.me().id && p.status === 'submitted';
+  return `${canAttach ? `<div class="callout">${icon('info', 16)}<span>You can still add or replace files until an approver acts on this permit. Limit: 10 MB per file.</span></div>` : ''}
+  <div class="doc-list">${[...new Set([...docsFor(p), ...Object.keys(p.docs)])].map(n => {
     const f = p.docs[n];
     return `<div class="doc ${f ? 'ok' : ''}"><span class="doc-ico">${icon(f ? 'file' : 'alert', 18)}</span>
       <div><strong>${esc(n)}</strong><span>${f ? `${esc(f.name)} · ${esc(f.size)}` : 'Not attached'}</span></div>
-      ${f ? `<button class="btn" data-action="previewDoc" data-id="${p.id}" data-name="${esc(n)}">${icon('eye', 14)}Preview</button>` : ''}</div>`;
-  }).join('')}</div>`;
+      ${f ? `<button class="btn" data-action="openDoc" data-id="${p.id}" data-name="${esc(n)}">${icon('eye', 14)}Open</button>` : ''}
+      ${canAttach ? `<label class="btn">${icon('upload', 14)}${f ? 'Replace' : 'Upload'}<input type="file" hidden data-change="attach" data-id="${p.id}" data-name="${esc(n)}" accept=".pdf,.doc,.docx,image/*"></label>` : ''}</div>`;
+  }).join('')}</div>
+  ${canAttach ? `<label class="btn">${icon('plus', 14)}Add another file<input type="file" hidden data-change="attach" data-id="${p.id}" accept=".pdf,.doc,.docx,image/*"></label>` : ''}`;
 }
+App.inputs.attach = (el) => {
+  const file = el.files[0];
+  if (!file) return;
+  toast('Uploading…', 'info');
+  act(() => Backend.attach(el.dataset.id, el.dataset.name || `Additional: ${file.name}`, file), 'File attached');
+};
+App.actions.openDoc = async (el) => {
+  const file = permitById(el.dataset.id).docs[el.dataset.name];
+  const tab = window.open('', '_blank'); // open first so the browser does not block it
+  try {
+    const url = await Backend.fileUrl(file.path);
+    if (tab) { tab.opener = null; tab.location = url; } else location.assign(url);
+  } catch (e) { tab?.close(); toast(e.message, 'error'); }
+};
 const HIST = {
   submitted: ['upload', 'submitted the application', '#6366F1'],
   approved: ['check', 'approved', '#10B981'],
@@ -60,9 +79,12 @@ function actionsFor(p) {
     if (p.status === 'draft') return b('revise', 'Continue draft', 'edit', 'primary');
     if (p.status === 'returned') return b('revise', 'Revise and resubmit', 'edit', 'primary') + decide('cancelled', 'Cancel', 'x');
     if (['submitted', 'review'].includes(p.status)) return decide('cancelled', 'Cancel application', 'x');
-    if (p.status === 'active') return decide('completed', 'Mark work completed', 'checkCircle', 'primary') + decide('extended', 'Request extension', 'calendar');
+    if (p.status === 'active') return decide('completed', 'Mark work completed', 'checkCircle', 'primary');
   }
   if (App.role === 'approver') {
+    const step = p.flow[p.stage];
+    const myTurn = step && (step.role === App.me().role || step.userId === App.me().id);
+    if (['submitted', 'review', 'hold'].includes(p.status) && !myTurn) return `<span class="chip">${icon('clock', 12)}Waiting for ${esc(step?.name)}</span>`;
     if (['submitted', 'review'].includes(p.status)) {
       const last = p.stage === p.flow.length - 1;
       return decide('approved', last ? 'Grant clearance' : 'Approve', 'check', 'success') + decide('returned', 'Return', 'undo') + decide('hold', 'Hold', 'pause') + decide('rejected', 'Reject', 'x', 'danger');
@@ -91,7 +113,7 @@ App.route('permit', {
         <button class="btn ghost sm" data-action="back">${icon('arrowLeft', 14)}Back</button>
         <div class="permit-title"><span class="mono muted">${p.id}</span>${badge(p.status)}${p.revision > 1 ? `<span class="chip">Rev ${p.revision}</span>` : ''}</div>
         <h1>${esc(p.title)}</h1>
-        <div class="head-actions">${actionsFor(p)}<button class="btn print-btn" data-go="print/${p.id}" aria-label="Printable permit">${icon('print', 15)}<span>Printable permit</span></button></div>
+        <div class="head-actions">${actionsFor(p)}<button class="btn print-btn" data-go="print/${p.id}" aria-label="${isIssued(p) ? 'Certificate' : 'Printable permit'}">${icon('print', 15)}<span>${isIssued(p) ? 'Certificate' : 'Printable permit'}</span></button></div>
       </div>
       ${lastNote && ['returned', 'rejected', 'hold', 'suspended'].includes(p.status) ? `<div class="callout warn">${icon('alert', 16)}<span><strong>${STATUS[p.status].label}:</strong> ${esc(lastNote.comment)}</span></div>` : ''}
       ${p.status === 'approved' ? `<div class="callout">${icon('info', 16)}<span>Site access is cleared, but work <strong>cannot start</strong> until pre-work safety checks are done and the permit is activated.</span></div>` : ''}
@@ -125,13 +147,6 @@ App.route('permit', {
 App.actions.permitTab = (el) => { permitTab = el.dataset.tab; App.render(); };
 App.actions.back = () => history.length > 1 ? history.back() : App.go('dashboard');
 
-App.actions.previewDoc = (el) => {
-  const p = permitById(el.dataset.id), name = el.dataset.name;
-  modal(p.docs[name].name, `<div class="paper"><h4>${esc(name)}</h4><p class="muted">${p.id} · ${esc(p.title)}</p>
-    ${[92, 100, 85, 96, 60, 0, 100, 88, 94, 72].map(w => `<div class="skeleton" style="width:${w}%"></div>`).join('')}
-    <p class="muted small center">Mock preview. No real file content in this prototype.</p></div>`, '', true);
-};
-
 const DECISION = {
   approved:  ['Approve this stage', 'Approve', 'success', false],
   returned:  ['Return for revision', 'Return', 'primary', true],
@@ -157,21 +172,10 @@ App.actions.decide = (el) => {
 };
 App.actions.confirmDecision = (form) => {
   const { kind, id } = form.dataset;
-  const p = permitById(id);
   const comment = form.elements.comment.value.trim();
   if (DECISION[kind][3] && !comment) { toast('A reason is required', 'error'); return; }
-  const inReview = ['approved', 'returned', 'rejected', 'hold', 'resumed'].includes(kind);
-  const stageName = inReview ? p.flow[p.stage]?.name : undefined;
-  if (kind === 'approved') {
-    p.stage += 1;
-    p.status = p.stage >= p.flow.length ? 'approved' : 'review';
-  } else if (kind === 'resumed') p.status = 'review';
-  else if (kind === 'extended') p.end = form.elements.end.value;
-  else p.status = kind;
-  p.history.push({ action: kind, stage: stageName, by: App.me().id, at: nowISO(), comment, rev: p.revision });
-  audit(`${HIST[kind][1][0].toUpperCase()}${HIST[kind][1].slice(1)}`, id);
-  notify(`${id}: ${STATUS[p.status].label}`, `${App.me().name} ${HIST[kind][1]}.`, id, HIST[kind][0]);
-  App.save(); closeOverlay(); App.render(); toast(`${id} updated: ${STATUS[p.status].label}`);
+  const end = kind === 'extended' ? form.elements.end.value : null;
+  act(() => Backend.decide(id, kind, comment, end), `${id} updated`, document.querySelector('[form="decision-form"]'));
 };
 
 App.actions.activate = (el) => {
@@ -184,11 +188,8 @@ App.actions.activate = (el) => {
 };
 App.actions.confirmActivate = (form) => {
   if ([...form.querySelectorAll('input')].some(i => !i.checked)) { toast('Complete all safety checks', 'error'); return; }
-  const p = permitById(form.dataset.id);
-  p.status = 'active';
-  p.history.push({ action: 'activated', by: App.me().id, at: nowISO(), comment: 'All pre-work safety checks confirmed.', rev: p.revision });
-  audit('Activated permit', p.id);
-  App.save(); closeOverlay(); App.render(); toast(`${p.id} is now active`);
+  const { id } = form.dataset;
+  act(() => Backend.decide(id, 'activated', 'All pre-work safety checks confirmed.'), `${id} is now active`, document.querySelector('[form="check-form"]'));
 };
 
 App.actions.revise = (el) => {
@@ -213,18 +214,57 @@ function mockQR(text, size = 132) {
   return `<svg class="qr" width="${size}" height="${size}" viewBox="-1 -1 ${N + 2} ${N + 2}" role="img" aria-label="Sample QR code"><rect x="-1" y="-1" width="${N + 2}" height="${N + 2}" fill="#fff"/><g fill="#0F172A">${cells.join('')}${eye(0, 0)}${eye(N - 7, 0)}${eye(0, N - 7)}</g></svg>`;
 }
 
+/* Once every stage has approved, the printable page becomes the certificate */
+const ISSUED = {
+  approved: ['APPROVED', '#2563EB', 'Cleared for site access. Work may start only after pre-work safety checks and activation.'],
+  active: ['APPROVED — ACTIVE', '#059669', 'Work is authorized within the location, dates and hours stated on this permit.'],
+  suspended: ['SUSPENDED', '#E11D48', 'Work under this permit is suspended. Do not continue.'],
+  completed: ['WORK COMPLETED', '#0D9488', 'The work under this permit is completed. It no longer authorizes any work.'],
+  closed: ['CLOSED', '#475569', 'This permit is closed. It no longer authorizes any work.']
+};
+const isIssued = (p) => !!ISSUED[p.status];
+const approvalOf = (p, stage) => [...p.history].reverse().find(x => x.action === 'approved' && x.stage === stage && x.rev === p.revision);
+const fullDateTime = (s) => new Date(s).toLocaleString('en-US', { month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+const fullDate = (s) => new Date(s + 'T00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+
+function certificate(p) {
+  const [label, color, note] = ISSUED[p.status];
+  const rows = [
+    ['Location', [p.building, p.floor, p.zone, p.asset].filter(Boolean).join(' · ')],
+    ['Valid from / to', `${fullDate(p.start)} to ${fullDate(p.end)}`],
+    ['Working hours', `${p.from} – ${p.to}`],
+    ['Requester', userById(p.requester).name],
+    ['Supervisor', userById(p.supervisor).name],
+    ['Authorized personnel', p.personnel.map(i => userById(i).name).join(', ')],
+    ['Permits covered', ['General PTW', ...defsFor(p).map(a => a.permit)].join(', ')]
+  ];
+  return `<article class="sheet cert" style="--cert:${color}">
+    ${brandMark(76)}
+    <h1>Permit to Work Certificate</h1><p class="cert-no">Permit No. ${p.id} · Revision ${p.revision}</p>
+    <div class="cert-stamp">${label}</div><p>${note}</p>
+    <h2>${esc(p.title)}</h2>
+    <table>${rows.map(([k, v]) => `<tr><th>${k}</th><td>${esc(v)}</td></tr>`).join('')}</table>
+    <h3>Approved by</h3>
+    <div class="cert-signs">${p.flow.map(s => {
+      const h = approvalOf(p, s.name);
+      return h ? `<div><em>✓ APPROVED</em><strong>${esc(userById(h.by).name)}</strong><span>${esc(s.name)}</span><span>${fullDateTime(h.at)}</span></div>` : '';
+    }).join('')}</div>
+    <footer>Verify this permit number with Security before allowing work.</footer>
+  </article>`;
+}
+
 App.route('print', {
   title: 'Printable permit', bare: true,
   render: (id) => {
     const p = permitById(id);
     if (!p) return `<p>Permit not found. <a href="${App.url('dashboard')}">Back</a></p>`;
     const row = (k, v) => `<tr><th>${k}</th><td>${v}</td></tr>`;
-    const authorized = p.status === 'active';
-    return `<div class="print-page">
-      <div class="print-bar"><button class="btn" data-go="permit/${p.id}">${icon('arrowLeft', 15)}Back</button><button class="btn primary" data-action="doPrint">${icon('print', 15)}Print / Save as PDF</button></div>
+    const bar = `<div class="print-bar"><button class="btn" data-go="permit/${p.id}">${icon('arrowLeft', 15)}Back</button><button class="btn primary" data-action="doPrint">${icon('print', 15)}Print / Save as PDF</button></div>`;
+    if (isIssued(p)) return `<div class="print-page">${bar}${certificate(p)}</div>`;
+    return `<div class="print-page">${bar}
       <article class="sheet">
-        <header><div>${brandMark(60)}<div><strong>Permit to Work</strong><span>${p.id} · Revision ${p.revision}</span></div></div>${mockQR(p.id, 96)}</header>
-        <div class="stamp ${authorized ? 'ok' : ''}">${authorized ? 'AUTHORIZED — ACTIVE' : `NOT AUTHORIZED FOR WORK — ${STATUS[p.status].label.toUpperCase()}`}</div>
+        <header><div>${brandMark(60)}<div><strong>Permit to Work</strong><span>${p.id} · Revision ${p.revision}</span></div></div></header>
+        <div class="stamp">NOT AUTHORIZED FOR WORK — ${STATUS[p.status].label.toUpperCase()}</div>
         <h2>${esc(p.title)}</h2><p>${esc(p.scope)}</p>
         <table>${row('Location', esc([p.building, p.floor, p.zone, p.asset].filter(Boolean).join(' · ')))}
           ${row('Schedule', `${fmtDate(p.start)} to ${fmtDate(p.end)}, ${esc(p.from)} – ${esc(p.to)}`)}
@@ -235,10 +275,10 @@ App.route('print', {
         <table>${defsFor(p).map(a => row(`${p.id}-${esc(a.code)}`, esc(a.permit))).join('') || row('—', 'General PTW only')}</table>
         <h3>Approvals</h3>
         <table>${p.flow.map(s => {
-          const h = [...p.history].reverse().find(x => x.action === 'approved' && x.stage === s.name && x.rev === p.revision);
+          const h = approvalOf(p, s.name);
           return row(esc(s.name), h ? `${esc(userById(h.by).name)} · ${fmtDateTime(h.at)}` : 'Pending');
         }).join('')}</table>
-        <footer>Prototype document with sample data. Not a valid work permit.</footer>
+        <footer>This is not a certificate. Approval is not yet complete.</footer>
       </article></div>`;
   }
 });

@@ -4,9 +4,17 @@ const mine = () => App.db.permits.filter(p => p.requester === App.me().id);
 const greeting = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; };
 
 function areaChart() {
-  const months = ['Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const a = [22, 31, 27, 42, 38, 49], b = [18, 24, 25, 33, 34, 39];
-  const W = 600, H = 190, max = 60;
+  // last six months, counted from real permit records
+  const now = new Date();
+  const keys = [5, 4, 3, 2, 1, 0].map(n => new Date(now.getFullYear(), now.getMonth() - n, 1));
+  const months = keys.map(d => d.toLocaleDateString('en-US', { month: 'short' }));
+  const count = (test) => keys.map(d => {
+    const month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    return App.db.permits.filter(p => p.history.some(h => test(p, h) && h.at.startsWith(month))).length;
+  });
+  const a = count((p, h) => h.action === 'submitted' && h.rev === 1);
+  const b = count((p, h) => h.action === 'approved' && h.stage === p.flow[p.flow.length - 1]?.name);
+  const W = 600, H = 190, max = Math.max(5, ...a, ...b);
   const pts = (d) => d.map((v, i) => [16 + i * ((W - 32) / (d.length - 1)), H - 26 - (v / max) * (H - 44)]);
   const line = (p) => p.map((q, i) => {
     if (!i) return `M${q[0]},${q[1]}`;
@@ -14,7 +22,7 @@ function areaChart() {
     return `C${mx},${prev[1]} ${mx},${q[1]} ${q[0]},${q[1]}`;
   }).join(' ');
   const pa = pts(a), pb = pts(b);
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Permits submitted and approved per month (sample data)">
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Permits submitted and approved per month">
     <defs><linearGradient id="g1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2563EB" stop-opacity=".22"/><stop offset="1" stop-color="#2563EB" stop-opacity="0"/></linearGradient></defs>
     ${[0, 1, 2, 3].map(i => `<line x1="16" x2="${W - 16}" y1="${18 + i * 48.7}" y2="${18 + i * 48.7}" class="gridline"/>`).join('')}
     <path d="${line(pa)} L${pa[5][0]},${H - 26} L${pa[0][0]},${H - 26}Z" fill="url(#g1)"/>
@@ -72,7 +80,7 @@ function approverDash() {
       ${statCard('Returned', countBy('returned'), 'undo', '#F97316', 'With requester', 'history')}
     </div>
     <div class="grid-2-1">
-      <div>${card('Permit volume', areaChart(), '<span class="muted small">Sample data</span>')}
+      <div>${card('Permit volume', areaChart())}
         <div class="section-title">Waiting for review</div>${groupedList(queue)}</div>
       <div>${card('By special activity', activityBars())}${card('Recent activity', feed())}</div>
     </div>`;
@@ -154,14 +162,25 @@ App.route('profile', {
             <label class="field"><span>Role</span><input value="${esc(u.role)}" disabled></label>
             <div class="span-2"><button class="btn primary" type="submit">Save changes</button> <button class="btn ghost" type="button" data-action="signOut">${icon('logout', 15)}Sign out</button></div>
           </form></div></section>
+        <section class="card"><div class="card-head"><h2>Change password</h2></div><div class="card-body">
+          <form data-submit="savePassword" class="form-grid">
+            <label class="field"><span>New password</span><input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
+            <label class="field"><span>Type it again</span><input name="again" type="password" autocomplete="new-password" minlength="8" required></label>
+            <div class="span-2"><button class="btn primary" type="submit">Change password</button></div>
+          </form></div></section>
       </div>`;
   }
 });
 App.actions.saveProfile = (form) => {
-  const u = App.me();
-  u.name = form.elements.name.value.trim() || u.name;
-  u.dept = form.elements.dept.value.trim() || u.dept;
-  App.save(); App.render(); toast('Profile updated');
+  const { name, dept } = form.elements;
+  act(() => Backend.updateMe(name.value.trim(), dept.value.trim()), 'Profile updated', form.querySelector('[type="submit"]'));
+};
+App.actions.savePassword = async (form) => {
+  const { password, again } = form.elements;
+  if (password.value.length < 8) return toast('Use at least 8 characters', 'error');
+  if (password.value !== again.value) return toast('The two passwords do not match', 'error');
+  try { await Backend.changePassword(password.value); } catch (e) { return toast(e.message, 'error'); }
+  form.reset(); toast('Password changed');
 };
 
 /* ---------- Approver ---------- */

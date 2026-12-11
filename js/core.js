@@ -9,26 +9,25 @@ const App = {
   signed: {},      // which portals are signed in on this browser
   signedIn: false,
   ui: { collapsed: false },
-  KEY: 'eptw.db.v1',
+  KEY: 'eptw.draft.v2',
 
   route(name, def) { this.routes[name] = def; },
 
+  /* Records live in the database. Only the unfinished draft and screen preferences stay in the browser. */
   load() {
+    this.db = Object.assign(seedData(), { users: [], permits: [], entries: [], audit: [], notifications: [] });
     try {
-      const raw = localStorage.getItem(this.KEY);
-      this.db = raw ? JSON.parse(raw) : seedData();
-      const s = JSON.parse(localStorage.getItem('eptw.session') || '{}');
-      this.signed = s.signed || {};
-      this.ui.collapsed = !!s.collapsed;
-    } catch (e) {
-      this.db = seedData();
-    }
+      this.db.draft = JSON.parse(localStorage.getItem(this.KEY) || 'null');
+      this.ui.collapsed = !!JSON.parse(localStorage.getItem('eptw.session') || '{}').collapsed;
+    } catch (e) { /* storage unavailable */ }
   },
   save() {
     try {
-      localStorage.setItem(this.KEY, JSON.stringify(this.db));
-      localStorage.setItem('eptw.session', JSON.stringify({ signed: this.signed, collapsed: this.ui.collapsed }));
+      localStorage.setItem(this.KEY, JSON.stringify(this.db.draft));
+      localStorage.setItem('eptw.session', JSON.stringify({ collapsed: this.ui.collapsed }));
     } catch (e) { /* storage unavailable: keep in memory */ }
+    Backend.saveRead();
+    Backend.saveConfig();
   },
 
   me() { return userById(PERSONAS[this.role].userId); },
@@ -49,6 +48,7 @@ const App = {
   async open() {
     const { key } = this.current();
     const role = await roleForKey(key);
+    if (role) await Backend.enter(role);
     if (this.current().key !== key) return; // address changed while checking
     this.role = role;
     this.key = role ? key : null;
@@ -58,7 +58,7 @@ const App = {
   /* A page is valid only if this portal owns it and the extra path parts make sense */
   isValid(name, params) {
     if (!AUTH_PAGES.includes(name) && !SHARED_PAGES.includes(name) && !PERSONAS[this.role].pages.includes(name)) return false;
-    if (name === 'permit' || name === 'print') return params.length === 1 && !!permitById(params[0]);
+    if (name === 'permit' || name === 'print') return params.length === 1 && (!this.signedIn || !!permitById(params[0]));
     return params.length === 0;
   },
 
@@ -94,9 +94,9 @@ const App = {
     document.title = `${title} · e-PTW`;
   },
 
-  async start() {
+  start() {
     this.load();
-    await Backend.restore();
+    window.addEventListener('focus', () => Backend.refresh());
     window.addEventListener('hashchange', () => { closeOverlay(); this.open(); });
 
     document.addEventListener('click', (e) => {
@@ -144,11 +144,26 @@ async function roleForKey(key) {
 
 /* Shown for any wrong link. Deliberately gives no hint and no way into a portal. */
 function brokenPage() {
-  return `<div style="min-height:100vh;display:grid;place-content:center;text-align:center;padding:24px">
-    <div style="font-size:72px;font-weight:700;line-height:1;opacity:.25">404</div>
-    <h1>This page is broken</h1>
-    <p class="muted">The link is invalid or the page does not exist.</p>
-  </div>`;
+  return `<main class="nf">
+    <div class="nf-tape top"></div>
+    <svg class="nf-art" viewBox="0 0 240 150" role="img" aria-label="Safety barrier with warning lights">
+      <ellipse cx="120" cy="138" rx="104" ry="7" fill="#000" opacity=".35"/>
+      <path d="M52 50 40 134h12l12-84zM188 50l12 84h-12l-12-84z" fill="#64748B"/>
+      <rect x="26" y="52" width="188" height="32" rx="6" fill="#FACC15"/>
+      <path d="M44 52h22L46 84H26v-3zM88 52h22L90 84H68zM132 52h22l-20 32h-22zM176 52h22l-20 32h-22z" fill="#111827"/>
+      <rect x="38" y="96" width="164" height="14" rx="4" fill="#F97316"/>
+      <circle class="nf-light" cx="55" cy="40" r="10" fill="#FB923C"/>
+      <circle class="nf-light two" cx="185" cy="40" r="10" fill="#FB923C"/>
+      <path d="M96 46a24 24 0 0 1 48 0z" fill="#F8FAFC"/>
+      <rect x="90" y="44" width="60" height="8" rx="4" fill="#E2E8F0"/>
+      <rect x="115" y="20" width="10" height="14" rx="3" fill="#CBD5E1"/>
+    </svg>
+    <div class="nf-code">404</div>
+    <h1>Restricted area</h1>
+    <p>This page is broken or the link is not valid. Check that you have the complete link, or ask your Admin for it.</p>
+    <span class="nf-chip"><i></i>No permit for this page</span>
+    <div class="nf-tape bottom"></div>
+  </main>`;
 }
 
 /* On phones tables turn into cards; each cell needs its column name */
@@ -232,9 +247,7 @@ function approvalStepper(p) {
 
 function audit(action, target) {
   App.db.audit.unshift({ at: nowISO(), userId: App.me().id, action, target });
-}
-function notify(title, body, permit, iconName = 'bell') {
-  App.db.notifications.unshift({ id: 'n' + Date.now(), title, body, at: nowISO(), read: false, permit, icon: iconName });
+  Backend.log(action, target);
 }
 
 /* ---------- overlays ---------- */
@@ -389,6 +402,7 @@ App.actions.account = () => {
     `<button class="btn ghost" data-action="signOut">${icon('logout', 15)}Sign out</button>`);
 };
 App.actions.signOut = async () => {
-  if (App.role === 'admin') await Backend.signOut();
-  delete App.signed[App.role]; App.save(); closeOverlay(); App.go('login');
+  closeOverlay();
+  await Backend.signOut();
+  App.go('login');
 };

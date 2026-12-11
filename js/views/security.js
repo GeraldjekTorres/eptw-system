@@ -31,7 +31,7 @@ App.route('approved', {
 });
 
 function verifyResult() {
-  if (!verifyId) return `<div class="card">${empty('qr', 'Waiting for a scan', 'Pick a sample code or type a permit number.')}</div>`;
+  if (!verifyId) return `<div class="card">${empty('qr', 'Waiting for a permit number', 'Type a permit number to check it.')}</div>`;
   const p = permitById(verifyId);
   if (!p) return `<div class="verdict bad">${icon('xCircle', 34)}<div><h2>Not found</h2><p>No permit matches “${esc(verifyId)}”.</p></div></div>`;
   const today = nowISO().slice(0, 10);
@@ -53,13 +53,13 @@ function verifyResult() {
 App.route('verify', {
   title: 'QR Verification',
   render: () => {
-    const samples = ['PTW-2026-0013', 'PTW-2026-0012', 'PTW-2026-0011'].filter(permitById);
-    return `${pageHead('QR Verification', 'Camera scanning is simulated. Click a sample code or enter the permit number.')}
+    const samples = App.db.permits.filter(p => p.status === 'active').slice(0, 3).map(p => p.id);
+    return `${pageHead('QR Verification', 'Enter the permit number, or tap one of the active permits.')}
       <div class="verify">
         <div>
           <section class="card"><div class="card-body">
             <div class="scanner"><span class="corner a"></span><span class="corner b"></span><span class="corner c"></span><span class="corner d"></span><div class="beam"></div>${icon('qr', 74)}</div>
-            <form data-submit="doVerify" class="inline-form"><input name="code" placeholder="PTW-2026-0013" value="${esc(verifyId)}" required><button class="btn primary" type="submit">Verify</button></form>
+            <form data-submit="doVerify" class="inline-form"><input name="code" placeholder="PTW-2026-0001" value="${esc(verifyId)}" required><button class="btn primary" type="submit">Verify</button></form>
             <div class="qr-samples">${samples.map(id => `<button data-action="scanSample" data-id="${id}">${mockQR(id, 74)}<span class="mono">${id.slice(-4)}</span></button>`).join('')}</div>
           </div></section>
         </div>
@@ -70,12 +70,12 @@ App.route('verify', {
 App.actions.doVerify = (form) => { verifyId = form.elements.code.value.trim().toUpperCase(); App.render(); };
 App.actions.scanSample = (el) => { verifyId = el.dataset.id; App.render(); };
 App.actions.checkIn = (el) => {
-  App.db.entries.unshift({ id: 'e' + Date.now(), userId: el.dataset.user, permit: el.dataset.permit, in: nowISO(), out: null });
-  audit('Recorded site entry', el.dataset.permit); App.save(); App.render(); toast(`${userById(el.dataset.user).name} checked in`);
+  const { user, permit } = el.dataset;
+  act(() => Backend.checkIn(permit, user), `${userById(user).name} checked in`, el);
 };
 App.actions.checkOut = (el) => {
   const e = App.db.entries.find(x => x.id === el.dataset.id);
-  e.out = nowISO(); audit('Recorded site exit', e.permit); App.save(); App.render(); toast(`${userById(e.userId).name} checked out`);
+  act(() => Backend.checkOut(e.id), `${userById(e.userId).name} checked out`, el);
 };
 
 App.route('gatelog', {

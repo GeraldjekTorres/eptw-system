@@ -101,11 +101,11 @@ function seedData() {
   const generalDocs = ['Job Safety Analysis / Risk Assessment', 'Method Statement / Safe Work Procedure'];
 
   const workflow = [
-    { id: 's1', name: 'Project Owner', userId: 'u3', desc: 'Verify work necessity and scope alignment.', mandatory: false },
-    { id: 's2', name: 'Area Owner', userId: 'u5', desc: 'Confirm site availability and SIMOPS conflicts.', mandatory: false },
-    { id: 's3', name: 'Engineering Department', userId: 'u6', desc: 'Review technical requirements, tie-ins and LOTO.', mandatory: true },
-    { id: 's4', name: 'OSH Department', userId: 'u4', desc: 'Assess hazards, controls and qualifications.', mandatory: true },
-    { id: 's5', name: 'Security Department', userId: 'u7', desc: 'Grant site access for personnel and equipment.', mandatory: true }
+    { id: 's1', name: 'Project Owner', role: 'Project Owner', userId: 'u3', desc: 'Verify work necessity and scope alignment.', mandatory: false },
+    { id: 's2', name: 'Area Owner', role: 'Area Owner', userId: 'u5', desc: 'Confirm site availability and SIMOPS conflicts.', mandatory: false },
+    { id: 's3', name: 'Engineering Department', role: 'Engineering', userId: 'u6', desc: 'Review technical requirements, tie-ins and LOTO.', mandatory: true },
+    { id: 's4', name: 'OSH Department', role: 'OSH', userId: 'u4', desc: 'Assess hazards, controls and qualifications.', mandatory: true },
+    { id: 's5', name: 'Security Department', role: 'Security', userId: 'u7', desc: 'Grant site access for personnel and equipment.', mandatory: true }
   ];
 
   const locations = [

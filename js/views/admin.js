@@ -13,39 +13,53 @@ function adminDash() {
       ${statCard('Special activities', App.db.activities.filter(a => a.enabled).length, 'hardhat', '#F97316', 'Enabled', 'activities')}
       ${statCard('Workflow stages', App.db.workflow.length, 'workflow', '#10B981', `Version ${App.db.workflowVersion}`, 'workflow')}
     </div>
-    <div class="grid-2-1"><div>${card('Permit volume', areaChart(), '<span class="muted small">Sample data</span>')}${card('By special activity', activityBars())}</div>
+    <div class="grid-2-1"><div>${card('Permit volume', areaChart())}${card('By special activity', activityBars())}</div>
     <div>${card('Audit trail', feed(8), '<button class="btn ghost sm" data-go="audit">View all</button>')}</div></div>`;
 }
 
 /* ---------- users, roles, locations ---------- */
 App.route('users', {
   title: 'Users',
-  render: () => `${pageHead('User Management', 'Admin-created accounts and self-registrations.', `<button class="btn primary" data-action="addUser">${icon('userPlus', 15)}Add user</button>`)}
+  render: () => `${pageHead('User Management', 'Create accounts and control who can sign in.', `<button class="btn primary" data-action="addUser">${icon('userPlus', 15)}Add user</button>`)}
     <div class="table-wrap"><table><thead><tr><th>Name</th><th>Department</th><th>Role</th><th>Status</th><th></th></tr></thead><tbody>
     ${App.db.users.map(u => `<tr>
       <td><span class="person">${avatar(u.id, 30)}<span><strong>${esc(u.name)}</strong><small>${esc(u.email)}</small></span></span></td>
       <td>${esc(u.dept)}</td>
-      <td><select class="compact" data-change="userRole" data-id="${u.id}" aria-label="Role">${ROLE_LIST.map(r => `<option ${u.role === r ? 'selected' : ''}>${r}</option>`).join('')}</select></td>
+      <td><select class="compact" data-change="userRole" data-id="${u.id}" aria-label="Role" ${u.id === App.me().id ? 'disabled' : ''}>${ROLE_LIST.map(r => `<option ${u.role === r ? 'selected' : ''}>${r}</option>`).join('')}</select></td>
       <td><span class="pill ${u.status === 'Active' ? 'approved' : u.status === 'Pending' ? 'returned' : 'closed'}">${u.status}</span></td>
-      <td class="right"><button class="btn sm" data-action="userStatus" data-id="${u.id}">${u.status === 'Pending' ? 'Approve' : u.status === 'Active' ? 'Deactivate' : 'Activate'}</button></td>
+      <td class="right"><button class="btn sm" data-action="resetPassword" data-id="${u.id}">Reset password</button> <button class="btn sm" data-action="userStatus" data-id="${u.id}" ${u.id === App.me().id ? 'disabled title="This is your account"' : ''}>${u.status === 'Pending' ? 'Approve' : u.status === 'Active' ? 'Deactivate' : 'Activate'}</button></td>
     </tr>`).join('')}</tbody></table></div>`
 });
-App.inputs.userRole = (el) => { const u = userById(el.dataset.id); u.role = el.value; audit(`Changed role to ${el.value}`, u.name); App.save(); toast('Role updated'); };
+App.inputs.userRole = (el) => {
+  const u = userById(el.dataset.id), role = el.value;
+  el.blur();
+  act(async () => { await Backend.updateUser(u.id, { role }); await Backend.log(`Changed role to ${role}`, u.name); }, 'Role updated');
+};
 App.actions.userStatus = (el) => {
   const u = userById(el.dataset.id);
-  u.status = u.status === 'Active' ? 'Inactive' : 'Active';
-  audit(`Set account ${u.status}`, u.name); App.save(); App.render(); toast(`${u.name} is now ${u.status}`);
+  const status = u.status === 'Active' ? 'Inactive' : 'Active';
+  act(async () => { await Backend.updateUser(u.id, { status }); await Backend.log(`Set account ${status}`, u.name); }, `${u.name} is now ${status}`, el);
+};
+App.actions.resetPassword = (el) => {
+  const u = userById(el.dataset.id);
+  modal(`Reset password: ${u.name}`, `<form data-submit="confirmReset" data-id="${u.id}" id="reset-form"><label class="field"><span>New password (8 characters or more)</span><input name="password" minlength="8" autocomplete="off" required></label></form>`,
+    `<button class="btn ghost" data-action="closeOverlay">Cancel</button><button class="btn primary" type="submit" form="reset-form">Reset password</button>`);
+};
+App.actions.confirmReset = (form) => {
+  const u = userById(form.dataset.id), password = form.elements.password.value;
+  act(async () => { await Backend.adminUsers({ action: 'reset', id: u.id, password }); await Backend.log('Reset password', u.name); }, 'Password reset', document.querySelector('[form="reset-form"]'));
 };
 App.actions.addUser = () => modal('Add user', `<form data-submit="saveUser" id="user-form" class="form-grid">
   <label class="field span-2"><span>Full name</span><input name="name" required></label>
-  <label class="field span-2"><span>Work email</span><input name="email" type="email" required></label>
+  <label class="field span-2"><span>Email or username</span><input name="email" placeholder="Leave blank to sign in with the name"></label>
+  <label class="field span-2"><span>Password (8 characters or more)</span><input name="password" minlength="8" autocomplete="off" required></label>
   <label class="field"><span>Department</span><input name="dept" required></label>
   <label class="field"><span>Role</span><select name="role">${ROLE_LIST.map(r => `<option>${r}</option>`).join('')}</select></label></form>`,
   `<button class="btn ghost" data-action="closeOverlay">Cancel</button><button class="btn primary" type="submit" form="user-form">Create account</button>`);
 App.actions.saveUser = (form) => {
-  const f = form.elements;
-  App.db.users.push({ id: 'u' + Date.now(), name: f.name.value.trim(), email: f.email.value.trim(), dept: f.dept.value.trim(), role: f.role.value, color: '#2563EB', status: 'Active' });
-  audit('Created account', f.name.value.trim()); App.save(); closeOverlay(); App.render(); toast('User created');
+  const f = form.elements, name = f.name.value.trim();
+  const body = { action: 'create', name, email: Backend.toEmail(f.email.value.trim() || name), password: f.password.value, department: f.dept.value.trim(), role: f.role.value };
+  act(async () => { await Backend.adminUsers(body); await Backend.log('Created account', name); }, 'User created', document.querySelector('[form="user-form"]'));
 };
 
 App.route('roles', {
@@ -249,7 +263,7 @@ App.route('reports', {
         ${statCard('In pipeline', countBy('submitted', 'review', 'hold'), 'clock', '#F59E0B', 'Not yet approved')}
         ${statCard('Rejected', countBy('rejected'), 'xCircle', '#EF4444', 'All time')}
       </div>
-      <div class="grid-2-1"><div>${card('Monthly volume', areaChart(), '<span class="muted small">Sample data</span>')}</div>
+      <div class="grid-2-1"><div>${card('Monthly volume', areaChart())}</div>
       <div>${card('Status breakdown', `<div class="bars">${Object.keys(STATUS).filter(s => countBy(s)).map(s => `<div class="bar-row"><span class="bar-label">${statusGlyph(s)}${STATUS[s].label}</span><div class="bar"><i style="width:${(countBy(s) / total) * 100}%;background:${STATUS[s].color}"></i></div><b>${countBy(s)}</b></div>`).join('')}</div>`)}${card('By special activity', activityBars())}</div></div>`;
   }
 });
@@ -259,7 +273,9 @@ App.actions.exportCSV = () => {
     if (/^[=+\-@]/.test(s)) s = "'" + s; // keep spreadsheets from reading it as a formula
     return `"${s.replace(/"/g, '""')}"`;
   };
-  const rows = [['Permit', 'Title', 'Status', 'Building', 'Start', 'End', 'Requester'], ...App.db.permits.map(p => [p.id, p.title, STATUS[p.status].label, p.building, p.start, p.end, userById(p.requester).name])];
+  const waiting = (p) => ['submitted', 'review', 'hold'].includes(p.status) ? p.flow[p.stage]?.name || '' : p.status === 'returned' ? 'Requester' : '';
+  const approvers = (p) => p.history.filter(h => h.action === 'approved' && h.rev === p.revision).map(h => userById(h.by).name).join('; ');
+  const rows = [['Permit', 'Title', 'Status', 'Waiting on', 'Approved by', 'Building', 'Start', 'End', 'Requester'], ...App.db.permits.map(p => [p.id, p.title, STATUS[p.status].label, waiting(p), approvers(p), p.building, p.start, p.end, userById(p.requester).name])];
   const url = URL.createObjectURL(new Blob([rows.map(r => r.map(cell).join(',')).join('\n')], { type: 'text/csv' }));
   const a = Object.assign(document.createElement('a'), { href: url, download: 'eptw-permits.csv' });
   a.click(); URL.revokeObjectURL(url);
@@ -267,7 +283,7 @@ App.actions.exportCSV = () => {
 
 App.route('audit', {
   title: 'Audit Logs',
-  render: () => `${pageHead('Audit Logs', 'Simulated trail. Real enforcement needs a backend.')}
+  render: () => `${pageHead('Audit Logs', 'Who did what, and when.')}
     <div class="table-wrap"><table><thead><tr><th>When</th><th>User</th><th>Action</th><th>Target</th></tr></thead><tbody>
     ${App.db.audit.map(a => `<tr><td class="muted">${fmtDateTime(a.at)}</td><td><span class="person">${avatar(a.userId)}${esc(userById(a.userId).name)}</span></td><td>${esc(a.action)}</td><td class="mono">${esc(a.target)}</td></tr>`).join('')}
     </tbody></table></div>`
@@ -275,12 +291,8 @@ App.route('audit', {
 
 App.route('settings', {
   title: 'Settings',
-  render: () => `${pageHead('Settings', 'Prototype preferences.')}
+  render: () => `${pageHead('Settings', 'Preferences.')}
     <div class="narrow">
       ${card('Appearance', `<div class="between"><div><strong>Dark mode</strong><p class="muted">Switch between light and dark theme.</p></div>${switchBtn(document.documentElement.dataset.theme === 'dark', 'theme', '', 'Dark mode')}</div>`)}
-      ${card('Demo data', `<div class="between"><div><strong>Reset all data</strong><p class="muted">Restore the original sample permits and configuration.</p></div><button class="btn danger" data-action="askReset">${icon('refresh', 14)}Reset</button></div>`)}
     </div>`
 });
-App.actions.askReset = () => modal('Reset demo data?', '<p>All changes made in this browser will be replaced with the original sample data.</p>',
-  `<button class="btn ghost" data-action="closeOverlay">Cancel</button><button class="btn danger" data-action="doReset">Reset</button>`);
-App.actions.doReset = () => { App.db = seedData(); saveRender(); closeOverlay(); toast('Demo data restored'); };
