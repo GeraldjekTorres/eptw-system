@@ -176,7 +176,7 @@ function seedData() {
 
   return {
     users, activities, generalDocs, workflow, locations, permits,
-    workflowVersion: 3, formVersion: 2,
+    workflowVersion: 3, formVersion: 2, requireApproval: false,
     notifications: [
       { id: 'n1', title: 'PTW-2026-0010 was returned for revision', body: 'Area Owner: Please specify the exact working hours.', at: '2026-12-10T09:12', read: false, permit: 'PTW-2026-0010', icon: 'undo' },
       { id: 'n2', title: 'PTW-2026-0018 is now with OSH Department', body: 'Engineering Department approved the technical review.', at: '2026-12-09T16:45', read: false, permit: 'PTW-2026-0018', icon: 'checkCircle' },

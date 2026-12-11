@@ -305,6 +305,12 @@ App.route('settings', {
   title: 'Settings',
   render: () => `${pageHead('Settings', 'Preferences.')}
     <div class="narrow">
+      ${card('New accounts', `<div class="between"><div><strong>Require Admin approval</strong><p class="muted">Off: people who register can request permits right away. On: they wait until you approve them.</p></div>${switchBtn(App.db.requireApproval, 'toggleApproval', '', 'Require Admin approval')}</div>`)}
       ${card('Appearance', `<div class="between"><div><strong>Dark mode</strong><p class="muted">Switch between light and dark theme.</p></div>${switchBtn(document.documentElement.dataset.theme === 'dark', 'theme', '', 'Dark mode')}</div>`)}
     </div>`
 });
+App.actions.toggleApproval = () => {
+  App.db.requireApproval = !App.db.requireApproval;
+  audit(`${App.db.requireApproval ? 'Turned on' : 'Turned off'} account approval`, 'Settings');
+  App.save(); App.render();
+};

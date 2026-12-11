@@ -8,7 +8,7 @@ const PORTAL_ROLES = {
 };
 const USER_COLORS = ['#2563EB', '#DB2777', '#7C3AED', '#059669', '#D97706', '#0891B2', '#475569', '#E11D48', '#4F46E5', '#0D9488'];
 const MAX_FILE = 10 * 1024 * 1024;
-const CONFIG_KEYS = ['activities', 'generalDocs', 'workflow', 'locations', 'workflowVersion', 'formVersion'];
+const CONFIG_KEYS = ['activities', 'generalDocs', 'workflow', 'locations', 'workflowVersion', 'formVersion', 'requireApproval'];
 
 const toLocal = (iso) => { const d = new Date(iso); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
 /* Throw on a Supabase error, otherwise hand back the data */
@@ -47,11 +47,11 @@ const Backend = {
   /* Self sign-up from the Requester portal. The legacy anon key below is public, like the publishable key. */
   async register(body) {
     this.connect(App.role);
-    const { error } = await this.client.functions.invoke('register', {
+    const { data, error } = await this.client.functions.invoke('register', {
       body,
       headers: { Authorization: 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5wb295bnd5dWhmY2FvbHV6YmJmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY5NjA3NTEsImV4cCI6MjExMjUzNjc1MX0.5TJyFDykA_G_rOpmhYpmUKiCChyOqxEetr7ZBNhQe80' }
     });
-    if (!error) return;
+    if (!error) return data;
     const detail = await error.context?.json?.().catch(() => null);
     throw new Error(detail?.error || error.message);
   },
