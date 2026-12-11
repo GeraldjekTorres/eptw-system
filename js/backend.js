@@ -44,6 +44,18 @@ const Backend = {
   },
   allowed(p) { return !!p && p.status === 'Active' && PORTAL_ROLES[this.portalName].includes(p.role); },
 
+  /* Self sign-up from the Requester portal. The legacy anon key below is public, like the publishable key. */
+  async register(body) {
+    this.connect(App.role);
+    const { error } = await this.client.functions.invoke('register', {
+      body,
+      headers: { Authorization: 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5wb295bnd5dWhmY2FvbHV6YmJmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY5NjA3NTEsImV4cCI6MjExMjUzNjc1MX0.5TJyFDykA_G_rOpmhYpmUKiCChyOqxEetr7ZBNhQe80' }
+    });
+    if (!error) return;
+    const detail = await error.context?.json?.().catch(() => null);
+    throw new Error(detail?.error || error.message);
+  },
+
   /* Called whenever a portal link is opened: resume its saved session if it is still valid */
   async enter(portal) {
     if (this.portalName === portal && this.userId) return;
@@ -62,9 +74,10 @@ const Backend = {
     this.connect(App.role);
     const { data, error } = await this.client.auth.signInWithPassword({ email: this.toEmail(login), password });
     if (error) throw new Error(error.code === 'invalid_credentials' ? 'Wrong name or password' : error.message);
-    if (!this.allowed(await this.profile(data.user.id))) {
+    const profile = await this.profile(data.user.id);
+    if (!this.allowed(profile)) {
       await this.client.auth.signOut({ scope: 'local' });
-      throw new Error('This account cannot use this portal');
+      throw new Error(profile?.status === 'Pending' ? 'Your account is still waiting for Admin approval' : 'This account cannot use this portal');
     }
     await this.begin(data.user.id);
   },

@@ -32,14 +32,42 @@ App.route('login', {
       ${field('Password', 'password', 'password', 'lock', '••••••••')}
       <button class="btn primary block lg" type="submit">Sign in ${icon('arrowRight', 16)}</button>
     </form>
-    <p class="center muted">No account or forgot your password? Ask your Admin.</p>`)
+    ${App.role === 'requester'
+      ? `<p class="center muted">No account yet? <a href="${App.url('register')}">Register</a></p><p class="center muted small">Forgot your password? Ask your Admin.</p>`
+      : '<p class="center muted">No account or forgot your password? Ask your Admin.</p>'}`)
 });
-/* Accounts are created by the Admin, so these two pages just point there */
-['register', 'forgot'].forEach(name => App.route(name, {
-  title: 'Account help', bare: true,
-  render: () => authLayout(`<h1>Ask your Admin</h1><p class="muted">The Admin creates accounts and resets passwords.</p>
-    <p class="center muted"><a href="${App.url('login')}">Back to sign in</a></p>`)
-}));
+const askAdmin = () => authLayout(`<h1>Ask your Admin</h1><p class="muted">The Admin creates accounts and resets passwords.</p>
+  <p class="center muted"><a href="${App.url('login')}">Back to sign in</a></p>`);
+App.route('forgot', { title: 'Account help', bare: true, render: askAdmin });
+
+/* Only requesters can sign themselves up. The Admin approves before they can sign in. */
+App.route('register', {
+  title: 'Register', bare: true,
+  render: () => App.role !== 'requester' ? askAdmin() : authLayout(`
+    <h1>Create your account</h1><p class="muted">The Admin approves new accounts before you can sign in.</p>
+    <form data-submit="doRegister">
+      ${field('Full name', 'name', 'text', 'user', 'Juan Dela Cruz')}
+      ${field('Department', 'department', 'text', 'building', 'Maintenance')}
+      <label class="field"><span>Email (optional)</span><div class="input-ico">${icon('mail', 16)}<input name="email" type="email" placeholder="you@company.com"></div></label>
+      ${field('Password (8 characters or more)', 'password', 'password', 'lock', '••••••••')}
+      <button class="btn primary block lg" type="submit">Send registration</button>
+    </form>
+    <p class="center muted">Already registered? <a href="${App.url('login')}">Sign in</a></p>`)
+});
+App.actions.doRegister = async (form) => {
+  const f = form.elements, name = f.name.value.trim(), email = f.email.value.trim();
+  if (f.password.value.length < 8) return toast('Password needs at least 8 characters', 'error');
+  const button = form.querySelector('[type="submit"]');
+  button.disabled = true;
+  try {
+    await Backend.register({ name, department: f.department.value.trim(), email: Backend.toEmail(email || name), password: f.password.value });
+  } catch (e) {
+    button.disabled = false;
+    return toast(e.message, 'error');
+  }
+  App.go('login');
+  toast(`Registration sent. After the Admin approves it, sign in with ${email || name}.`);
+};
 
 App.actions.doLogin = async (form) => {
   const button = form.querySelector('[type="submit"]');

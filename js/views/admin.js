@@ -22,12 +22,12 @@ App.route('users', {
   title: 'Users',
   render: () => `${pageHead('User Management', 'Create accounts and control who can sign in.', `<button class="btn primary" data-action="addUser">${icon('userPlus', 15)}Add user</button>`)}
     <div class="table-wrap"><table><thead><tr><th>Name</th><th>Department</th><th>Role</th><th>Status</th><th></th></tr></thead><tbody>
-    ${App.db.users.map(u => `<tr>
+    ${[...App.db.users].sort((a, b) => (b.status === 'Pending') - (a.status === 'Pending')).map(u => `<tr>
       <td><span class="person">${avatar(u.id, 30)}<span><strong>${esc(u.name)}</strong><small>${esc(u.email)}</small></span></span></td>
       <td>${esc(u.dept)}</td>
       <td><select class="compact" data-change="userRole" data-id="${u.id}" aria-label="Role" ${u.id === App.me().id ? 'disabled' : ''}>${ROLE_LIST.map(r => `<option ${u.role === r ? 'selected' : ''}>${r}</option>`).join('')}</select></td>
       <td><span class="pill ${u.status === 'Active' ? 'approved' : u.status === 'Pending' ? 'returned' : 'closed'}">${u.status}</span></td>
-      <td class="right"><button class="btn sm" data-action="resetPassword" data-id="${u.id}">Reset password</button> <button class="btn sm" data-action="userStatus" data-id="${u.id}" ${u.id === App.me().id ? 'disabled title="This is your account"' : ''}>${u.status === 'Pending' ? 'Approve' : u.status === 'Active' ? 'Deactivate' : 'Activate'}</button></td>
+      <td class="right">${u.status === 'Pending' ? `<button class="btn sm danger" data-action="rejectUser" data-id="${u.id}">Reject</button>` : `<button class="btn sm" data-action="resetPassword" data-id="${u.id}">Reset password</button>`} <button class="btn sm" data-action="userStatus" data-id="${u.id}" ${u.id === App.me().id ? 'disabled title="This is your account"' : ''}>${u.status === 'Pending' ? 'Approve' : u.status === 'Active' ? 'Deactivate' : 'Activate'}</button></td>
     </tr>`).join('')}</tbody></table></div>`
 });
 App.inputs.userRole = (el) => {
@@ -39,6 +39,10 @@ App.actions.userStatus = (el) => {
   const u = userById(el.dataset.id);
   const status = u.status === 'Active' ? 'Inactive' : 'Active';
   act(async () => { await Backend.updateUser(u.id, { status }); await Backend.log(`Set account ${status}`, u.name); }, `${u.name} is now ${status}`, el);
+};
+App.actions.rejectUser = (el) => {
+  const u = userById(el.dataset.id);
+  act(async () => { await Backend.updateUser(u.id, { status: 'Inactive' }); await Backend.log('Rejected registration', u.name); }, `${u.name} was rejected`, el);
 };
 App.actions.resetPassword = (el) => {
   const u = userById(el.dataset.id);
