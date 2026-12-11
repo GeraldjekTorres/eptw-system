@@ -83,7 +83,7 @@ function actionsFor(p) {
   }
   if (App.role === 'approver') {
     const step = p.flow[p.stage];
-    const myTurn = step && (step.role === App.me().role || step.userId === App.me().id);
+    const myTurn = step && (App.me().role === 'Admin' || step.role === App.me().role || step.userId === App.me().id);
     if (['submitted', 'review', 'hold'].includes(p.status) && !myTurn) return `<span class="chip">${icon('clock', 12)}Waiting for ${esc(step?.name)}</span>`;
     if (['submitted', 'review'].includes(p.status)) {
       const last = p.stage === p.flow.length - 1;

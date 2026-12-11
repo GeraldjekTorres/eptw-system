@@ -1,9 +1,9 @@
 /* Supabase connection: sign-in, data loading, saving and live updates.
    The publishable key is meant to be public. Access is enforced in the database (Row Level Security and functions). */
 const PORTAL_ROLES = {
-  requester: ['Requester', 'Site Supervisor'],
-  approver: ['Project Owner', 'Area Owner', 'Engineering', 'OSH', 'Security'],
-  security: ['Security', 'Security Guard'],
+  requester: ['Requester', 'Site Supervisor', 'Admin'],
+  approver: ['Project Owner', 'Area Owner', 'Engineering', 'OSH', 'Security', 'Admin'],
+  security: ['Security', 'Security Guard', 'Admin'],
   admin: ['Admin']
 };
 const USER_COLORS = ['#2563EB', '#DB2777', '#7C3AED', '#059669', '#D97706', '#0891B2', '#475569', '#E11D48', '#4F46E5', '#0D9488'];
